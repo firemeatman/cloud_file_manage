@@ -12,12 +12,13 @@ from core import pipeline
 from core.config import AppConfig, load_config
 from core.errors import (
     CfmError,
+    ConfigError,
     CryptoError,
     IntegrityError,
     OperationCancelled,
 )
 from core.manifest import Manifest
-from core.models import PackRequest
+from core.models import PackMode, PackRequest
 from core.progress import ProgressEvent
 
 
@@ -54,14 +55,19 @@ def _add_password_options(parser: argparse.ArgumentParser) -> None:
 
 
 def _resolve_password(args: argparse.Namespace) -> str:
-    password = getattr(args, "password", "") or ""
-    if not password:
-        env_name = getattr(args, "password_env", "CFM_PWD") or "CFM_PWD"
-        password = os.environ.get(env_name, "")
+    password = _password_from_options(args)
     if not password:
         password = getpass.getpass("主密码: ")
     if not password:
         raise CryptoError("未提供主密码")
+    return password
+
+
+def _password_from_options(args: argparse.Namespace) -> str:
+    password = getattr(args, "password", "") or ""
+    if not password:
+        env_name = getattr(args, "password_env", "CFM_PWD") or "CFM_PWD"
+        password = os.environ.get(env_name, "")
     return password
 
 
@@ -72,6 +78,32 @@ def _parse_tags(text: str) -> tuple[str, ...]:
 def _config_for(args: argparse.Namespace) -> AppConfig:
     config_path = getattr(args, "config", None)
     return load_config(config_path) if config_path else load_config()
+
+
+def _resolve_pack_sources(raw_sources: list[str]) -> tuple[Path, tuple[Path, ...], bool]:
+    """解析 pack 的源参数，返回 (基准目录, 文件列表, 是否为文件夹模式)。"""
+    paths = [Path(item) for item in raw_sources]
+    if len(paths) == 1:
+        path = paths[0]
+        if path.is_dir():
+            return path, (), True
+        if path.is_file():
+            return path.parent, (path.resolve(),), False
+        raise ConfigError(f"源路径不存在: {path}")
+
+    missing = [path for path in paths if not path.exists()]
+    if missing:
+        raise ConfigError(f"源路径不存在: {missing[0]}")
+    if all(path.is_file() for path in paths):
+        parents = [path.resolve().parent for path in paths]
+        try:
+            source_dir = Path(os.path.commonpath([str(parent) for parent in parents]))
+        except ValueError as exc:
+            raise ConfigError("多个文件必须位于同一驱动器") from exc
+        return source_dir, tuple(path.resolve() for path in paths), False
+    if any(path.is_dir() for path in paths):
+        raise ConfigError("不能同时选择多个文件夹；多文件打包请只传文件路径")
+    raise ConfigError("源路径类型不支持")
 
 
 def _print_entries(entries) -> None:
@@ -99,9 +131,12 @@ def _print_entries(entries) -> None:
 
 def cmd_pack(args: argparse.Namespace) -> int:
     config = _config_for(args)
+    source_dir, source_files, is_folder = _resolve_pack_sources(args.source)
     request = PackRequest(
-        source_dir=Path(args.source),
+        source_dir=source_dir,
         output_dir=Path(args.output),
+        mode=PackMode(args.mode) if is_folder else PackMode.RECURSIVE,
+        source_files=source_files,
         tags=_parse_tags(args.tags),
         password=_resolve_password(args),
         keep_source=config.pack.keep_source and not args.no_keep_source,
@@ -206,12 +241,17 @@ def cmd_export(args: argparse.Namespace) -> int:
 def cmd_init(args: argparse.Namespace) -> int:
     catalog = Path(args.catalog)
     path = pipeline.catalog_path(catalog)
-    password = _resolve_password(args)
     if path.exists():
-        Manifest.open(path, password)
+        password = _password_from_options(args)
+        if not password and not args.no_encrypt:
+            password = _resolve_password(args)
+        Manifest.open(path, password or None)
         print(f"清单已存在: {path}")
         return 0
-    Manifest.create(password, encrypt=True).save(path)
+    if args.no_encrypt:
+        Manifest.create(encrypt=False).save(path)
+    else:
+        Manifest.create(_resolve_password(args), encrypt=True).save(path)
     print(f"已创建清单: {path}")
     return 0
 
@@ -221,9 +261,19 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     pack = sub.add_parser("pack", help="批量压缩加密并生成编号")
-    pack.add_argument("source", help="源目录")
+    pack.add_argument("source", nargs="+", help="源文件夹，或一个/多个文件路径")
     pack.add_argument("-o", "--output", required=True, help="输出目录（存放归档与清单）")
     pack.add_argument("--tags", default="", help="本次使用的明文标签，逗号分隔，需已在标签库录入")
+    pack.add_argument(
+        "--mode",
+        choices=[mode.value for mode in PackMode],
+        default=PackMode.RECURSIVE.value,
+        help=(
+            "文件夹处理方式：recursive=递归逐个文件打包（默认）；"
+            "skip_subdirs=跳过子目录；pack_subdirs=子目录整体打包；"
+            "whole=整个文件夹打成一个包"
+        ),
+    )
     _add_password_options(pack)
     pack.add_argument("--no-keep-source", action="store_true", help="打包成功后删除源文件")
     pack.add_argument("--workers", type=int, default=None)
@@ -274,6 +324,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     init = sub.add_parser("init", help="初始化输出目录与清单")
     init.add_argument("catalog")
+    init.add_argument("--no-encrypt", action="store_true", help="创建未加密的 manifest.json")
     _add_password_options(init)
     init.set_defaults(func=cmd_init)
 

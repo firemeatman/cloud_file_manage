@@ -1,71 +1,119 @@
-"""打包页：收集打包参数。"""
+"""打包页：选择文件夹或多个文件，并收集打包参数。"""
 
 from __future__ import annotations
 
 import tkinter as tk
 from collections.abc import Sequence
 from pathlib import Path
-from tkinter import filedialog, ttk
+from tkinter import filedialog, messagebox, ttk
 
-from core.models import PackRequest, TagDef
+from core.models import PackMode, PackRequest, TagDef
 
 
 class PackPage(ttk.Frame):
     def __init__(self, parent) -> None:
         super().__init__(parent, padding=16)
         self.columnconfigure(0, weight=1)
+        self.rowconfigure(0, weight=0)
 
         self._tag_defs: list[TagDef] = []
         self._tag_names: list[str] = []
+        self._folder: Path | None = None
+        self._files: list[Path] = []
 
         form = ttk.Frame(self)
         form.grid(row=0, column=0, sticky="ew")
         form.columnconfigure(1, weight=1)
 
-        self.source_var = tk.StringVar()
         self.output_var = tk.StringVar()
         self.password_var = tk.StringVar()
         self.keep_source_var = tk.BooleanVar(value=True)
         self.workers_var = tk.IntVar(value=4)
+        self.mode_var = tk.StringVar(value=PackMode.SKIP_SUBDIRS.value)
+        self.mode_hint_var = tk.StringVar()
 
-        self._add_path_row(form, 0, "源目录", self.source_var)
-        self._add_path_row(form, 1, "输出目录", self.output_var)
+        ttk.Label(form, text="源").grid(row=0, column=0, sticky="nw", pady=4)
+        source_frame = ttk.Frame(form)
+        source_frame.grid(row=0, column=1, columnspan=2, sticky="ew", pady=4)
+        source_frame.columnconfigure(0, weight=1)
+        self.source_list = tk.Listbox(source_frame, height=4, exportselection=False)
+        self.source_list.grid(row=0, column=0, sticky="ew")
+        scrollbar = ttk.Scrollbar(
+            source_frame, orient="vertical", command=self.source_list.yview
+        )
+        scrollbar.grid(row=0, column=1, sticky="ns")
+        self.source_list.configure(yscrollcommand=scrollbar.set)
 
-        ttk.Label(form, text="标签").grid(row=2, column=0, sticky="nw", pady=4)
+        source_buttons = ttk.Frame(source_frame)
+        source_buttons.grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        ttk.Button(source_buttons, text="选择文件夹…", command=self._pick_folder).grid(
+            row=0, column=0
+        )
+        ttk.Button(source_buttons, text="选择文件…（可多选）", command=self._pick_files).grid(
+            row=0, column=1, padx=6
+        )
+        ttk.Button(source_buttons, text="清空", command=self._clear_sources).grid(
+            row=0, column=2
+        )
+
+        ttk.Label(form, text="文件夹处理").grid(row=1, column=0, sticky="nw", pady=4)
+        mode_frame = ttk.Frame(form)
+        mode_frame.grid(row=1, column=1, columnspan=2, sticky="ew", pady=4)
+        self._mode_buttons: list[ttk.Radiobutton] = []
+        modes = (
+            (PackMode.SKIP_SUBDIRS, "跳过子目录（只打包当前层文件）"),
+            (PackMode.PACK_SUBDIRS, "子目录直接打包（每个子目录各打成一个包）"),
+            (PackMode.WHOLE, "整体打包（所选文件夹打成一个包）"),
+        )
+        for index, (mode, text) in enumerate(modes):
+            button = ttk.Radiobutton(
+                mode_frame, text=text, value=mode.value, variable=self.mode_var
+            )
+            button.grid(row=index, column=0, sticky="w")
+            self._mode_buttons.append(button)
+        ttk.Label(mode_frame, textvariable=self.mode_hint_var).grid(
+            row=len(modes), column=0, sticky="w", pady=(4, 0)
+        )
+
+        self._add_path_row(form, 2, "输出目录", self.output_var)
+
+        ttk.Label(form, text="标签").grid(row=3, column=0, sticky="nw", pady=4)
         tag_frame = ttk.Frame(form)
-        tag_frame.grid(row=2, column=1, columnspan=2, sticky="ew", pady=4)
+        tag_frame.grid(row=3, column=1, columnspan=2, sticky="ew", pady=4)
         tag_frame.columnconfigure(0, weight=1)
         self.tag_list = tk.Listbox(
             tag_frame, height=5, selectmode="extended", exportselection=False
         )
         self.tag_list.grid(row=0, column=0, sticky="ew")
-        scrollbar = ttk.Scrollbar(tag_frame, orient="vertical", command=self.tag_list.yview)
-        scrollbar.grid(row=0, column=1, sticky="ns")
-        self.tag_list.configure(yscrollcommand=scrollbar.set)
+        tag_scrollbar = ttk.Scrollbar(
+            tag_frame, orient="vertical", command=self.tag_list.yview
+        )
+        tag_scrollbar.grid(row=0, column=1, sticky="ns")
+        self.tag_list.configure(yscrollcommand=tag_scrollbar.set)
         ttk.Label(
             tag_frame,
             text="按住 Ctrl 多选；未选择时按目录映射/默认标签。标签需先在“设置 → 标签管理”中录入。",
         ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
 
-        ttk.Label(form, text="主密码").grid(row=3, column=0, sticky="w", pady=4)
+        ttk.Label(form, text="主密码").grid(row=4, column=0, sticky="w", pady=4)
         ttk.Entry(form, textvariable=self.password_var, show="*").grid(
-            row=3, column=1, columnspan=2, sticky="ew", pady=4
+            row=4, column=1, columnspan=2, sticky="ew", pady=4
         )
         ttk.Label(form, text="密码不会被保存，请自行备份").grid(
-            row=4, column=1, columnspan=2, sticky="w"
+            row=5, column=1, columnspan=2, sticky="w"
         )
 
         ttk.Checkbutton(
             form, text="打包成功后保留源文件", variable=self.keep_source_var
-        ).grid(row=5, column=1, columnspan=2, sticky="w", pady=4)
+        ).grid(row=6, column=1, columnspan=2, sticky="w", pady=4)
 
-        ttk.Label(form, text="并发数").grid(row=6, column=0, sticky="w", pady=4)
+        ttk.Label(form, text="并发数").grid(row=7, column=0, sticky="w", pady=4)
         ttk.Spinbox(form, from_=1, to=16, textvariable=self.workers_var).grid(
-            row=6, column=1, sticky="w", pady=4
+            row=7, column=1, sticky="w", pady=4
         )
 
         tip = (
-            "提示：归档名由“加密标签 + 序号”组成，如 [Gam]1437.zip；"
+            "提示：归档名由“加密标签 + 序号 + 打包日期”组成，如 [Gam]1437_20261205.7z；"
             "打包完成后会自动导入生成的 manifest.json 编号表。"
         )
         ttk.Label(self, text=tip, wraplength=820).grid(
@@ -74,6 +122,8 @@ class PackPage(ttk.Frame):
 
         self.start_button = ttk.Button(self, text="开始打包")
         self.start_button.grid(row=2, column=0, sticky="ew", ipady=4)
+
+        self._refresh_sources()
 
     def _add_path_row(
         self, parent: ttk.Frame, row: int, label: str, var: tk.StringVar
@@ -88,6 +138,49 @@ class PackPage(ttk.Frame):
         path = filedialog.askdirectory(parent=self)
         if path:
             var.set(path)
+
+    def _pick_folder(self) -> None:
+        path = filedialog.askdirectory(parent=self)
+        if not path:
+            return
+        self._folder = Path(path)
+        self._files = []
+        self._refresh_sources()
+
+    def _pick_files(self) -> None:
+        paths = filedialog.askopenfilenames(parent=self, title="选择要打包的文件")
+        if not paths:
+            return
+        files = [Path(path).resolve() for path in paths]
+        if len({path.parent for path in files}) != 1:
+            messagebox.showwarning(
+                "选择文件", "请选择同一文件夹下的多个文件", parent=self
+            )
+            return
+        self._files = files
+        self._folder = None
+        self._refresh_sources()
+
+    def _clear_sources(self) -> None:
+        self._folder = None
+        self._files = []
+        self._refresh_sources()
+
+    def _refresh_sources(self) -> None:
+        self.source_list.delete(0, "end")
+        if self._folder is not None:
+            self.source_list.insert("end", f"文件夹  {self._folder}")
+        for path in self._files:
+            self.source_list.insert("end", f"文件    {path}")
+        has_folder = self._folder is not None
+        for button in self._mode_buttons:
+            button.configure(state="normal" if has_folder else "disabled")
+        if has_folder:
+            self.mode_hint_var.set("将按所选方式处理文件夹中的内容。")
+        elif self._files:
+            self.mode_hint_var.set("已选择多个文件：逐个文件打包，文件夹处理方式不生效。")
+        else:
+            self.mode_hint_var.set("请选择文件夹，或选择同一文件夹下的多个文件。")
 
     def set_tag_choices(self, tags: Sequence[TagDef]) -> None:
         selected = {
@@ -112,25 +205,31 @@ class PackPage(ttk.Frame):
         )
 
     def build_request(self) -> PackRequest | None:
-        source = self.source_var.get().strip()
+        if self._folder is not None:
+            source_dir = self._folder
+            source_files: tuple[Path, ...] = ()
+            mode = PackMode(self.mode_var.get())
+        elif self._files:
+            source_dir = self._files[0].parent
+            source_files = tuple(self._files)
+            mode = PackMode.RECURSIVE
+        else:
+            return None
         output = self.output_var.get().strip()
         password = self.password_var.get()
-        if not source or not output or not password:
+        if not output or not password:
             return None
         try:
             workers = int(self.workers_var.get())
         except (TypeError, ValueError, tk.TclError):
             workers = 4
         return PackRequest(
-            source_dir=Path(source),
+            source_dir=source_dir,
             output_dir=Path(output),
+            mode=mode,
+            source_files=source_files,
             tags=self.selected_tags(),
             password=password,
             keep_source=bool(self.keep_source_var.get()),
             workers=workers,
         )
-
-    def set_context(self, output_dir: Path, password: str) -> None:
-        self.output_var.set(str(output_dir))
-        if password:
-            self.password_var.set(password)

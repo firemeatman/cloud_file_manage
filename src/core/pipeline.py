@@ -123,6 +123,7 @@ def _allocate_entries(
     config: AppConfig,
 ) -> list[Entry]:
     seqs = idgen.allocate(manifest, len(items))
+    packed_on = datetime.now().astimezone().date()
     entries: list[Entry] = []
     for item, seq in zip(items, seqs, strict=True):
         wanted = request.tags or idgen.infer_tags(
@@ -135,11 +136,12 @@ def _allocate_entries(
                 seq=seq,
                 tags=tag_names,
                 aliases=aliases,
-                archive_name=idgen.build_archive_name(aliases, seq),
+                archive_name=idgen.build_archive_name(aliases, seq, packed_on),
                 original_name=item.path.name,
                 original_rel_path=item.rel_posix,
                 inner_name=item.path.name,
                 size=item.size,
+                is_dir=item.is_dir,
             )
         )
     for entry in entries:
@@ -158,6 +160,22 @@ def _unique_dest(dest_dir: Path, name: str) -> Path:
         if not candidate.exists():
             return candidate
         index += 1
+
+
+_UNSAFE_FILENAME_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def _safe_tag_component(text: str) -> str:
+    cleaned = _UNSAFE_FILENAME_RE.sub("_", text).strip().rstrip(".")
+    return cleaned or "_"
+
+
+def _restored_name(entry: Entry) -> str:
+    """还原后的名称：明文标签前缀 + 原文件名/目录名。"""
+    if not entry.tags:
+        return entry.original_name
+    prefix = "".join(f"[{_safe_tag_component(tag)}]" for tag in entry.tags)
+    return prefix + entry.original_name
 
 
 def _sync_manifest(manifest: Manifest, batch_entries: Sequence[Entry]) -> None:
@@ -196,11 +214,17 @@ def pack(
     config = config or load_config()
     source_dir = Path(request.source_dir).resolve()
     output_dir = Path(request.output_dir).resolve()
+    source_files = tuple(Path(path).resolve() for path in request.source_files)
 
-    if not source_dir.is_dir():
-        raise ConfigError(f"源目录不存在: {source_dir}")
-    if source_dir == output_dir:
-        raise ConfigError("输出目录不能与源目录相同")
+    if source_files:
+        missing = [path for path in source_files if not path.is_file()]
+        if missing:
+            raise ConfigError(f"源文件不存在: {missing[0]}")
+    else:
+        if not source_dir.is_dir():
+            raise ConfigError(f"源目录不存在: {source_dir}")
+        if source_dir == output_dir:
+            raise ConfigError("输出目录不能与源目录相同")
     if not request.password:
         raise CryptoError("主密码不能为空")
 
@@ -229,14 +253,31 @@ def pack(
             if entry.status in (ItemStatus.VERIFIED, ItemStatus.SKIPPED):
                 continue
             source = source_dir / Path(entry.original_rel_path)
-            if not source.is_file():
+            if entry.is_dir:
+                if not source.is_dir():
+                    entry.status = ItemStatus.FAILED
+                    entry.error = "源目录不存在"
+                elif scanner.directory_size(source, exclude_dirs=[output_dir]) != entry.size:
+                    entry.status = ItemStatus.FAILED
+                    entry.error = "源目录内容已变化，请重新打包"
+            elif not source.is_file():
                 entry.status = ItemStatus.FAILED
                 entry.error = "源文件不存在"
             elif source.stat().st_size != entry.size:
                 entry.status = ItemStatus.FAILED
                 entry.error = "源文件大小已变化，请重新打包"
     else:
-        items = scanner.scan(source_dir, exclude_dirs=[output_dir])
+        try:
+            if source_files:
+                items = scanner.scan_files(source_files, source_dir)
+            else:
+                items = scanner.scan_folder(
+                    source_dir, request.mode, exclude_dirs=[output_dir]
+                )
+        except (FileNotFoundError, ValueError, NotADirectoryError) as exc:
+            raise ConfigError(str(exc)) from exc
+        if not items:
+            raise ConfigError("没有可打包的文件")
         batch_entries = _allocate_entries(items, manifest, request, config)
 
     assert batch_entries is not None
@@ -274,16 +315,22 @@ def pack(
         ),
     )
 
-    pending = [
-        entry
-        for entry in batch_entries
-        if entry.status in (ItemStatus.PENDING, ItemStatus.PACKED)
-        or (
-            entry.status is ItemStatus.FAILED
-            and (source_dir / Path(entry.original_rel_path)).is_file()
-            and (source_dir / Path(entry.original_rel_path)).stat().st_size == entry.size
-        )
-    ]
+    pending: list[Entry] = []
+    for entry in batch_entries:
+        if entry.status in (ItemStatus.PENDING, ItemStatus.PACKED):
+            pending.append(entry)
+            continue
+        if entry.status is not ItemStatus.FAILED:
+            continue
+        path = source_dir / Path(entry.original_rel_path)
+        if entry.is_dir:
+            if (
+                path.is_dir()
+                and scanner.directory_size(path, exclude_dirs=[output_dir]) == entry.size
+            ):
+                pending.append(entry)
+        elif path.is_file() and path.stat().st_size == entry.size:
+            pending.append(entry)
     for entry in pending:
         entry.status = ItemStatus.PENDING
         entry.error = ""
@@ -296,6 +343,7 @@ def pack(
             path=source_dir / Path(entry.original_rel_path),
             rel_path=Path(entry.original_rel_path),
             size=entry.size,
+            is_dir=entry.is_dir,
         )
         archive = output_dir / entry.archive_name
         last_error: Exception | None = None
@@ -310,6 +358,7 @@ def pack(
                     compress_level=config.pack.compress_level,
                     chunk_size=config.pack.chunk_size,
                     cancel=cancel,
+                    exclude_dirs=(output_dir,),
                 )
                 packer.verify_archive(archive, request.password, deep=False)
                 return outcome
@@ -383,8 +432,18 @@ def pack(
         for entry in batch_entries:
             if entry.status is not ItemStatus.VERIFIED:
                 continue
+            source = source_dir / Path(entry.original_rel_path)
             try:
-                (source_dir / Path(entry.original_rel_path)).unlink()
+                if entry.is_dir:
+                    if output_dir == source or output_dir.is_relative_to(source):
+                        logger.warning(
+                            "输出目录位于待删除的源目录内，跳过删除 %s",
+                            entry.original_rel_path,
+                        )
+                        continue
+                    shutil.rmtree(source)
+                else:
+                    source.unlink()
             except OSError as exc:
                 logger.warning("删除源文件失败 %s: %s", entry.original_rel_path, exc)
 
@@ -437,8 +496,12 @@ def restore(
             if actual != entry.sha256:
                 raise PackError(f"归档 SHA256 不一致，可能已损坏: {entry.archive_name}")
 
-        target = _unique_dest(dest_dir, entry.original_name)
-        restored.append(packer.unpack_one(archive, password, target))
+        target = _unique_dest(dest_dir, _restored_name(entry))
+        restored.append(
+            packer.unpack_one(
+                archive, password, target, as_dir=entry.is_dir
+            )
+        )
         bytes_done += entry.size
         _emit(
             on_progress,

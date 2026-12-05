@@ -18,6 +18,7 @@ from core.models import Entry, TagDef
 
 FORMAT = "cfm-manifest"
 SCHEMA_VERSION = 1
+INITIAL_SEQ = 100
 
 
 @dataclass
@@ -43,6 +44,7 @@ def _same_entry(left: Entry, right: Entry) -> bool:
         and left.sha256 == right.sha256
         and left.status is right.status
         and left.duplicate_of == right.duplicate_of
+        and left.is_dir == right.is_dir
     )
 
 
@@ -50,7 +52,7 @@ class Manifest:
     def __init__(
         self,
         entries: list[Entry] | None = None,
-        next_seq: int = 1,
+        next_seq: int = INITIAL_SEQ,
         created_at: datetime | None = None,
         updated_at: datetime | None = None,
         tag_defs: list[TagDef] | None = None,
@@ -137,7 +139,7 @@ class Manifest:
             updated_at = payload.get("updated_at")
             manifest = cls(
                 entries=entries,
-                next_seq=int(payload.get("next_seq", 1)),
+                next_seq=int(payload.get("next_seq", INITIAL_SEQ)),
                 created_at=datetime.fromisoformat(created_at) if created_at else None,
                 updated_at=datetime.fromisoformat(updated_at) if updated_at else None,
                 tag_defs=tag_defs,

@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 
 from core.errors import CodeError
 
 ALIAS_RE = re.compile(r"^[A-Za-z0-9\u4e00-\u9fa5_-]{1,12}$")
-ARCHIVE_RE = re.compile(r"^(?:\[[^\[\]]{1,12}\])+\d+\.zip$")
-OLD_ARCHIVE_RE = re.compile(r"^V\d+\.zip$")
+ARCHIVE_RE = re.compile(r"^(?:\[[^\[\]]{1,12}\])+\d+(?:_\d{8})?\.(?:7z|zip)$")
+OLD_ARCHIVE_RE = re.compile(r"^V\d+(?:_\d{8})?\.(?:7z|zip)$")
 MAX_TAGS = 8
 
 
@@ -63,8 +64,11 @@ def parse_code(code: str) -> tuple[tuple[str, ...], int]:
     return tuple(aliases), seq
 
 
-def build_archive_name(aliases: Sequence[str], seq: int) -> str:
-    return format_code(aliases, seq) + ".zip"
+def build_archive_name(
+    aliases: Sequence[str], seq: int, packed_on: date | None = None
+) -> str:
+    day = packed_on or date.today()
+    return format_code(aliases, seq) + f"_{day.strftime('%Y%m%d')}" + ".7z"
 
 
 def allocate(manifest: object, count: int) -> list[int]:

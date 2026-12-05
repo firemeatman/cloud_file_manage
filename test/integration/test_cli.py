@@ -4,6 +4,7 @@ from pathlib import Path
 
 from cli.commands import main
 from core.config import AppConfig, save_config
+from core.manifest import Manifest
 from core.models import TagDef
 
 
@@ -77,8 +78,40 @@ def test_cli_flow(monkeypatch, tmp_path: Path, source_tree: Path, password: str)
         _run(
             monkeypatch,
             password,
-            ["restore", str(output), "[Log][Gam]1", "-d", str(dest)],
+            ["restore", str(output), "[Log][Gam]100", "-d", str(dest)],
         )
         == 0
     )
     assert len(list(dest.iterdir())) == 1
+
+
+def test_cli_init_plaintext(monkeypatch, tmp_path: Path) -> None:
+    _prepare_config(tmp_path, monkeypatch)
+    monkeypatch.delenv("CFM_PWD", raising=False)
+    output = tmp_path / "plain"
+    assert main(["init", str(output), "--no-encrypt"]) == 0
+    data = (output / "manifest.json").read_text(encoding="utf-8")
+    assert '"encrypted": false' in data
+
+
+def test_cli_pack_multiple_files(
+    monkeypatch, tmp_path: Path, password: str
+) -> None:
+    _prepare_config(tmp_path, monkeypatch)
+    files_dir = tmp_path / "files"
+    files_dir.mkdir()
+    first = files_dir / "a.txt"
+    second = files_dir / "b.txt"
+    first.write_text("aaa", encoding="utf-8")
+    second.write_text("bbb", encoding="utf-8")
+    output = tmp_path / "out"
+
+    assert _run(
+        monkeypatch,
+        password,
+        ["pack", str(first), str(second), "-o", str(output), "--tags", "Log"],
+    ) == 0
+
+    manifest = Manifest.open(output / "manifest.json", password)
+    assert {entry.original_name for entry in manifest.entries} == {"a.txt", "b.txt"}
+    assert min(entry.seq for entry in manifest.entries) == 100

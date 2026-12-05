@@ -18,6 +18,15 @@ class ItemStatus(StrEnum):
     SKIPPED = "skipped"
 
 
+class PackMode(StrEnum):
+    """打包时对文件夹的处理方式。"""
+
+    RECURSIVE = "recursive"
+    SKIP_SUBDIRS = "skip_subdirs"
+    PACK_SUBDIRS = "pack_subdirs"
+    WHOLE = "whole"
+
+
 @dataclass(frozen=True)
 class TagDef:
     """标签定义：明文名称与用于编号/文件名的加密标签。"""
@@ -28,11 +37,12 @@ class TagDef:
 
 @dataclass(frozen=True)
 class SourceItem:
-    """扫描得到的一个待打包文件。"""
+    """扫描得到的一个待打包文件或目录。"""
 
     path: Path
     rel_path: Path
     size: int
+    is_dir: bool = False
 
     @property
     def rel_posix(self) -> str:
@@ -58,6 +68,7 @@ class Entry:
     duplicate_of: int | None = None
     error: str = ""
     packed_at: datetime | None = None
+    is_dir: bool = False
 
     @property
     def tag_aliases(self) -> tuple[str, ...]:
@@ -85,6 +96,7 @@ class Entry:
             "duplicate_of": self.duplicate_of,
             "error": self.error,
             "packed_at": self.packed_at.isoformat() if self.packed_at else None,
+            "is_dir": self.is_dir,
         }
 
     @classmethod
@@ -94,7 +106,7 @@ class Entry:
             seq=int(data["seq"]),
             tags=tuple(data.get("tags") or ()),
             aliases=tuple(data.get("aliases") or ()),
-            archive_name=str(data.get("archive") or f"V{int(data['seq'])}.zip"),
+            archive_name=str(data.get("archive") or f"V{int(data['seq'])}.7z"),
             archive_dir=str(data.get("archive_dir") or ""),
             original_name=str(data.get("original_name") or ""),
             original_rel_path=str(data.get("original_rel_path") or ""),
@@ -106,6 +118,7 @@ class Entry:
             duplicate_of=data.get("duplicate_of"),
             error=str(data.get("error") or ""),
             packed_at=datetime.fromisoformat(packed_at) if packed_at else None,
+            is_dir=bool(data.get("is_dir", False)),
         )
 
 
@@ -113,6 +126,8 @@ class Entry:
 class PackRequest:
     source_dir: Path
     output_dir: Path
+    mode: PackMode = PackMode.RECURSIVE
+    source_files: tuple[Path, ...] = ()
     tags: tuple[str, ...] = ()
     password: str = ""
     keep_source: bool = True
@@ -124,6 +139,8 @@ class PackRequest:
         return {
             "source_dir": str(self.source_dir),
             "output_dir": str(self.output_dir),
+            "mode": self.mode.value,
+            "source_files": [str(path) for path in self.source_files],
             "tags": list(self.tags),
             "keep_source": self.keep_source,
             "workers": self.workers,
@@ -135,6 +152,8 @@ class PackRequest:
         return cls(
             source_dir=Path(data["source_dir"]),
             output_dir=Path(data["output_dir"]),
+            mode=PackMode(data.get("mode", PackMode.RECURSIVE.value)),
+            source_files=tuple(Path(path) for path in data.get("source_files") or ()),
             tags=tuple(data.get("tags") or ()),
             password=password,
             keep_source=bool(data.get("keep_source", True)),

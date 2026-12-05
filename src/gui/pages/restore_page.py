@@ -125,10 +125,11 @@ class RestorePage(ttk.Frame):
         for item in self.table.get_children():
             self.table.delete(item)
         for entry in entries:
+            name = f"{entry.original_name}/" if entry.is_dir else entry.original_name
             self.table.insert(
                 "",
                 "end",
-                values=(entry.code, entry.archive_name, entry.original_name, f"{entry.size:,}"),
+                values=(entry.code, entry.archive_name, name, f"{entry.size:,}"),
             )
         self.status_var.set(f"共 {len(entries)} 条")
 

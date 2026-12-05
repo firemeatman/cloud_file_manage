@@ -92,7 +92,7 @@ class MainWindow:
         request = self.pack_page.build_request()
         if request is None:
             messagebox.showwarning(
-                "参数不完整", "请填写源目录、输出目录和主密码", parent=self.root
+                "参数不完整", "请选择源文件夹或文件，并填写输出目录和主密码", parent=self.root
             )
             return
 

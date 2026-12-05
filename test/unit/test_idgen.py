@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -52,7 +53,14 @@ def test_infer_tags_prefers_longest_prefix() -> None:
 
 
 def test_build_archive_name() -> None:
-    assert idgen.build_archive_name(("Gam",), 1437) == "[Gam]1437.zip"
-    assert idgen.build_archive_name(("Log", "Gam"), 1) == "[Log][Gam]1.zip"
+    packed_on = date(2026, 12, 5)
+    assert (
+        idgen.build_archive_name(("Gam",), 1437, packed_on)
+        == "[Gam]1437_20261205.7z"
+    )
+    assert (
+        idgen.build_archive_name(("Log", "Gam"), 1, packed_on)
+        == "[Log][Gam]1_20261205.7z"
+    )
     with pytest.raises(CodeError):
-        idgen.build_archive_name(("Gam",), 0)
+        idgen.build_archive_name(("Gam",), 0, packed_on)

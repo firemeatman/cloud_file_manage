@@ -9,6 +9,7 @@ description = "批量压缩加密文件，使用编号管理并维护编号-文�
 requires-python = ">=3.13"
 dependencies = [
     "pyzipper>=0.3.6",
+    "py7zr>=1.0",
     "cryptography>=43.0",
 ]
 

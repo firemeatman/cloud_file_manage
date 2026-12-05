@@ -49,4 +49,4 @@ def test_resume_after_failure(monkeypatch, tmp_path: Path, password: str) -> Non
     manifest = Manifest.open(output / "manifest.json", password)
     assert len(manifest.entries) == 2
     assert len({entry.seq for entry in manifest.entries}) == 2
-    assert manifest.next_seq == 3
+    assert manifest.next_seq == 102

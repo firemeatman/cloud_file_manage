@@ -255,7 +255,7 @@ class ImportPage(ttk.Frame):
                 values=(
                     entry.code,
                     entry.archive_name,
-                    entry.original_name,
+                    f"{entry.original_name}/" if entry.is_dir else entry.original_name,
                     "|".join(entry.tags),
                     f"{entry.size:,}",
                     entry.status.value,

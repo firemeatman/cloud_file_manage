@@ -15,7 +15,7 @@ def _entry(
     tags: tuple[str, ...] = ("记录", "游戏"),
     aliases: tuple[str, ...] = ("Log", "Gam"),
 ) -> Entry:
-    archive = "".join(f"[{alias}]" for alias in aliases) + f"{seq}.zip"
+    archive = "".join(f"[{alias}]" for alias in aliases) + f"{seq}.7z"
     return Entry(
         seq=seq,
         tags=tags,
@@ -43,7 +43,7 @@ def test_encrypted_roundtrip(tmp_path: Path, password: str) -> None:
     assert loaded.entries[0].code == "[Log][Gam]1"
     assert loaded.entries[0].tags == ("记录", "游戏")
     assert loaded.tag_defs == [TagDef("记录", "Log"), TagDef("游戏", "Gam")]
-    assert loaded.next_seq == 3
+    assert loaded.next_seq == 100
     assert loaded._encrypted is True
 
 
@@ -80,7 +80,7 @@ def test_search_and_export(tmp_path: Path, password: str) -> None:
     manifest.export_csv(csv_path)
     text = csv_path.read_text(encoding="utf-8-sig")
     assert "[Log][Gam]1" in text
-    assert "[Doc]2.zip" in text
+    assert "[Doc]2.7z" in text
     assert "游戏,Gam" in text
     assert "明文标签" in text
 
