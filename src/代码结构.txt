@@ -1,0 +1,45 @@
+python
+---
+ -core 核心业务代码（不依赖任何界面库）
+   -errors.py        异常体系
+   -models.py        数据模型：Entry / PackRequest / PackResult
+   -progress.py      进度事件与取消令牌
+   -config.py        config.toml 读取与保存
+   -crypto.py        PBKDF2 密钥派生、AES-256-GCM 加解密
+   -idgen.py         编号生成/解析、序号分配、目录标签推断
+   -scanner.py       源目录扫描与忽略规则
+   -packer.py        ZIP AES-256 打包、校验、解包
+   -manifest.py      manifest.json 清单读写（含标签库）、检索、CSV 导出
+   -pipeline.py      批量打包、还原、校验、断点恢复
+ -cli 命令行程序代码
+   -__main__.py      python -m cli 入口
+   -commands.py      pack/resume/list/search/restore/verify/export/init
+ -gui 界面程序代码（tkinter，标准库）
+   -app.py           python -m gui 入口
+   -main_window.py   主窗口、页签、打包任务调度
+   -workers.py       后台线程 + 事件队列
+   -pages
+     -pack_page.py      打包页：打包参数、标签多选
+     -task_page.py      任务页：进度、日志、取消
+     -import_page.py    导入页：导入/合并编号表、浏览、过滤、导出 CSV
+     -restore_page.py   还原页：检索已导入的编号表、解包
+     -tag_page.py       标签管理对话框：维护明文标签与加密标签
+     -settings_page.py  设置页：常用配置写回 config.toml、标签管理入口
+test
+---
+ -conftest.py        测试路径与公共 fixture
+ -unit
+   -test_config.py
+   -test_crypto.py
+   -test_idgen.py
+   -test_manifest.py
+   -test_packer.py
+   -test_scanner.py
+ -integration
+   -test_pack_restore_roundtrip.py  打包→还原全链路
+   -test_resume.py                  失败后续跑
+   -test_pipeline_errors.py         错误与校验路径
+   -test_cli.py                     命令行端到端
+doc
+---
+ -设计方案.md        架构、模块接口、流程与测试方案
