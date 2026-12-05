@@ -1,0 +1,29 @@
+[general]
+workers = 4
+compress_level = 6
+keep_source = true
+encrypt_manifest = true
+
+[tags]
+default = ["Misc"]
+known = []
+
+[[tags.library]]
+name = "Misc"
+alias = "Misc"
+
+[[tags.library]]
+name = "记录"
+alias = "Log"
+
+[[tags.library]]
+name = "游戏"
+alias = "Gam"
+
+[[tags.library]]
+name = "文档"
+alias = "Doc"
+
+[tags.dir_map]
+"日志/游戏" = ["记录", "游戏"]
+"资料/文档" = ["文档"]

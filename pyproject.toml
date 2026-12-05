@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cloud-file-manage"
+version = "0.1.0"
+description = "批量压缩加密文件，使用编号管理并维护编号-文件名对照表"
+requires-python = ">=3.13"
+dependencies = [
+    "pyzipper>=0.3.6",
+    "py7zr>=1.0",
+    "cryptography>=43.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-cov", "ruff", "mypy"]
+
+[project.scripts]
+cfm = "cli.commands:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+packages = ["core", "cli", "gui"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["test"]
+markers = [
+    "slow: 大文件或耗时用例",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+files = ["src/core"]
+ignore_missing_imports = true
