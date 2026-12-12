@@ -6,7 +6,7 @@ python
    -progress.py      进度事件与取消令牌
    -config.py        config.toml 读取与保存
    -crypto.py        PBKDF2 密钥派生、AES-256-GCM 加解密
-   -idgen.py         编号生成/解析、序号分配、目录标签推断
+   -idgen.py         编号生成/解析、随机编号分配、目录标签推断
    -scanner.py       源目录扫描与忽略规则
    -packer.py        7z 头加密打包、校验、解包（兼容旧 ZIP 归档）
    -manifest.py      manifest.json 清单读写（含标签库）、检索、CSV 导出

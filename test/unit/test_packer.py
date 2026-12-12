@@ -37,6 +37,23 @@ def test_pack_and_verify(tmp_path: Path, password: str) -> None:
     assert (outdir / "a.txt").read_text(encoding="utf-8") == "hello world"
 
 
+def test_store_mode_roundtrip(tmp_path: Path, password: str) -> None:
+    src = tmp_path / "media.bin"
+    data = bytes(range(256)) * 4096
+    src.write_bytes(data)
+    archive = tmp_path / "V1.7z"
+
+    outcome = packer.pack_one(_item(src), archive, password, compress_level=-1)
+    assert archive.stat().st_size >= len(data)
+    assert packer.verify_archive(archive, password, deep=True) == outcome.sha256
+    assert packer.verify_archive(archive, password, deep=False, digest=False) == ""
+
+    outdir = tmp_path / "out"
+    with py7zr.SevenZipFile(archive, "r", password=password) as zf:
+        zf.extractall(path=outdir)
+    assert (outdir / "media.bin").read_bytes() == data
+
+
 def test_header_encryption(tmp_path: Path, password: str) -> None:
     src = tmp_path / "secret.txt"
     src.write_text("secret", encoding="utf-8")

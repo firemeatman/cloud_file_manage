@@ -14,6 +14,7 @@ def test_defaults_when_no_file(tmp_path: Path, monkeypatch) -> None:
     config = load_config()
     assert config.default_tags == ("Misc",)
     assert config.pack.workers == 4
+    assert config.pack.compress_level == -1
     assert config.pack.encrypt_manifest is True
 
 
@@ -75,9 +76,10 @@ def test_invalid_workers(tmp_path: Path, workers: int) -> None:
         load_config(path)
 
 
-def test_invalid_level_and_mode(tmp_path: Path) -> None:
+@pytest.mark.parametrize("level", [-2, 10])
+def test_invalid_level_and_mode(tmp_path: Path, level: int) -> None:
     path = tmp_path / "config.toml"
-    path.write_text("[general]\ncompress_level = 10\n", encoding="utf-8")
+    path.write_text(f"[general]\ncompress_level = {level}\n", encoding="utf-8")
     with pytest.raises(ConfigError):
         load_config(path)
 

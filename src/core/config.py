@@ -21,7 +21,7 @@ def default_tag_library() -> tuple[TagDef, ...]:
 class PackConfig:
     workers: int = 4
     chunk_size: int = 4 * 1024 * 1024
-    compress_level: int = 6
+    compress_level: int = -1
     encrypt_manifest: bool = True
     keep_source: bool = True
 
@@ -84,7 +84,7 @@ def load_config(path: Path | None = None) -> AppConfig:
         pack = PackConfig(
             workers=int(general.get("workers", 4)),
             chunk_size=int(general.get("chunk_size", 4 * 1024 * 1024)),
-            compress_level=int(general.get("compress_level", 6)),
+            compress_level=int(general.get("compress_level", -1)),
             encrypt_manifest=bool(general.get("encrypt_manifest", True)),
             keep_source=bool(general.get("keep_source", True)),
         )
@@ -93,8 +93,8 @@ def load_config(path: Path | None = None) -> AppConfig:
 
     if pack.workers < 1 or pack.workers > 16:
         raise ConfigError("workers 必须在 1~16 之间")
-    if not 0 <= pack.compress_level <= 9:
-        raise ConfigError("compress_level 必须在 0~9 之间")
+    if not -1 <= pack.compress_level <= 9:
+        raise ConfigError("compress_level 必须在 -1~9 之间（-1 表示仅加密不压缩）")
 
     if library_raw:
         library: list[TagDef] = []

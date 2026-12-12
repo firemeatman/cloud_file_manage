@@ -141,6 +141,7 @@ def cmd_pack(args: argparse.Namespace) -> int:
         password=_resolve_password(args),
         keep_source=config.pack.keep_source and not args.no_keep_source,
         workers=args.workers or config.pack.workers,
+        compress_level=config.pack.compress_level,
         encrypt_manifest=config.pack.encrypt_manifest and not args.no_encrypt_manifest,
         batch_id=args.batch_id,
     )

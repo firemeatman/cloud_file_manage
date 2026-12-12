@@ -17,8 +17,11 @@ from core.errors import CryptoError, ManifestError
 from core.models import Entry, TagDef
 
 FORMAT = "cfm-manifest"
-SCHEMA_VERSION = 1
-INITIAL_SEQ = 100
+SCHEMA_VERSION = 2
+
+
+def _packed_time(entry: Entry) -> float:
+    return entry.packed_at.timestamp() if entry.packed_at else 0.0
 
 
 @dataclass
@@ -52,14 +55,12 @@ class Manifest:
     def __init__(
         self,
         entries: list[Entry] | None = None,
-        next_seq: int = INITIAL_SEQ,
         created_at: datetime | None = None,
         updated_at: datetime | None = None,
         tag_defs: list[TagDef] | None = None,
     ) -> None:
         self.entries: list[Entry] = entries or []
         self.tag_defs: list[TagDef] = tag_defs or []
-        self.next_seq = max(1, next_seq)
         self.created_at = created_at or _now()
         self.updated_at = updated_at or self.created_at
         self._encrypted = False
@@ -139,15 +140,12 @@ class Manifest:
             updated_at = payload.get("updated_at")
             manifest = cls(
                 entries=entries,
-                next_seq=int(payload.get("next_seq", INITIAL_SEQ)),
                 created_at=datetime.fromisoformat(created_at) if created_at else None,
                 updated_at=datetime.fromisoformat(updated_at) if updated_at else None,
                 tag_defs=tag_defs,
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise ManifestError(f"清单数据非法: {exc}") from exc
-        highest = max((entry.seq for entry in entries), default=0)
-        manifest.next_seq = max(manifest.next_seq, highest + 1)
         return manifest
 
     # ---------- 写盘 ----------
@@ -157,7 +155,6 @@ class Manifest:
             "version": SCHEMA_VERSION,
             "created_at": self.created_at.isoformat(),
             "updated_at": self.updated_at.isoformat(),
-            "next_seq": self.next_seq,
             "tags": [{"name": tag.name, "alias": tag.alias} for tag in self.tag_defs],
             "entries": [entry.to_dict() for entry in self.entries],
         }
@@ -198,7 +195,6 @@ class Manifest:
 
     def add(self, entry: Entry) -> None:
         self.entries.append(entry)
-        self.next_seq = max(self.next_seq, entry.seq + 1)
 
     def merge_tags(self, tags: Sequence[TagDef]) -> None:
         """合并标签库：同名标签更新别名，新标签追加，保留历史标签。"""
@@ -229,11 +225,6 @@ class Manifest:
             self.entries.append(entry)
             existing[entry.code] = entry
             result.added += 1
-        self.next_seq = max(
-            self.next_seq,
-            other.next_seq,
-            max((entry.seq for entry in other.entries), default=0) + 1,
-        )
         return result
 
     def find_by_code(self, code: str) -> Entry | None:
@@ -257,7 +248,7 @@ class Manifest:
                 if text not in haystack:
                     continue
             results.append(entry)
-        results.sort(key=lambda item: item.seq, reverse=True)
+        results.sort(key=lambda item: (_packed_time(item), item.seq), reverse=True)
         return results
 
     # ---------- 导出 ----------
@@ -275,7 +266,9 @@ class Manifest:
                 ["编号", "归档文件名", "原文件名", "原相对路径", "大小(字节)",
                  "SHA256", "明文标签", "加密标签", "打包时间", "状态"]
             )
-            for entry in sorted(self.entries, key=lambda item: item.seq):
+            for entry in sorted(
+                self.entries, key=lambda item: (_packed_time(item), item.seq)
+            ):
                 writer.writerow(
                     [
                         entry.code,

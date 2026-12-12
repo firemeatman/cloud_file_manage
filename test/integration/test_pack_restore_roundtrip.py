@@ -50,7 +50,8 @@ def test_pack_restore_roundtrip(
     manifest_file = request.output_dir / "manifest.json"
     manifest = Manifest.open(manifest_file, password)
     assert len(manifest.entries) == 3
-    assert min(entry.seq for entry in manifest.entries) >= 100
+    assert all(re.fullmatch(r"[a-z0-9]{6}", entry.seq) for entry in manifest.entries)
+    assert len({entry.seq for entry in manifest.entries}) == 3
     assert manifest.entries[0].code.startswith("[Log][Gam]")
     assert all(entry.archive_name.endswith(".7z") for entry in manifest.entries)
     assert all(re.search(r"_\d{8}\.7z$", entry.archive_name) for entry in manifest.entries)

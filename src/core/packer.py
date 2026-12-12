@@ -126,8 +126,11 @@ def pack_one(
     part_path = archive_path.with_name(f"{archive_path.name}.part")
     part_path.unlink(missing_ok=True)
 
-    preset = max(0, min(9, int(compress_level)))
-    filters = [{"id": py7zr.FILTER_LZMA2, "preset": preset}]
+    preset = min(9, int(compress_level))
+    if preset < 0:
+        filters = [{"id": py7zr.FILTER_COPY}]
+    else:
+        filters = [{"id": py7zr.FILTER_LZMA2, "preset": preset}]
     source_digest = hashlib.sha256()
     started = time.monotonic()
 
@@ -167,18 +170,20 @@ def _is_7z(path: Path) -> bool:
     return path.suffix.lower() == ".7z"
 
 
-def verify_archive(archive_path: Path, password: str, deep: bool = True) -> str:
-    """校验归档可读、密码正确（deep 时逐条 CRC），返回归档 sha256。"""
+def verify_archive(
+    archive_path: Path, password: str, deep: bool = True, digest: bool = True
+) -> str:
+    """校验归档可读、密码正确（deep 时逐条 CRC），digest 时返回归档 sha256。"""
     if not archive_path.is_file():
         raise PackError(f"归档不存在: {archive_path}")
     if not password:
         raise CryptoError("密码不能为空")
     if _is_7z(archive_path):
-        return _verify_7z(archive_path, password, deep)
-    return _verify_zip(archive_path, password, deep)
+        return _verify_7z(archive_path, password, deep, digest)
+    return _verify_zip(archive_path, password, deep, digest)
 
 
-def _verify_7z(archive_path: Path, password: str, deep: bool) -> str:
+def _verify_7z(archive_path: Path, password: str, deep: bool, digest: bool) -> str:
     try:
         with py7zr.SevenZipFile(archive_path, "r", password=password) as archive:
             names = archive.getnames()
@@ -192,10 +197,10 @@ def _verify_7z(archive_path: Path, password: str, deep: bool) -> str:
         raise
     except Exception as exc:
         raise CryptoError(f"归档校验失败（密码错误或文件损坏）: {exc}") from exc
-    return sha256_file(archive_path)
+    return sha256_file(archive_path) if digest else ""
 
 
-def _verify_zip(archive_path: Path, password: str, deep: bool) -> str:
+def _verify_zip(archive_path: Path, password: str, deep: bool, digest: bool) -> str:
     try:
         with pyzipper.AESZipFile(archive_path, "r") as archive:
             archive.setpassword(password.encode("utf-8"))
@@ -213,7 +218,7 @@ def _verify_zip(archive_path: Path, password: str, deep: bool) -> str:
         raise
     except (RuntimeError, ValueError, OSError) as exc:
         raise CryptoError(f"归档校验失败（密码错误或文件损坏）: {exc}") from exc
-    return sha256_file(archive_path)
+    return sha256_file(archive_path) if digest else ""
 
 
 def unpack_one(

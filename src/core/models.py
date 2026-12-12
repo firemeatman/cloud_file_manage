@@ -53,7 +53,7 @@ class SourceItem:
 class Entry:
     """清单中的一条“编号 ↔ 原文件”记录。"""
 
-    seq: int
+    seq: str  # 6 位随机编号；旧版清单为纯数字字符串
     tags: tuple[str, ...]
     archive_name: str
     original_name: str
@@ -65,7 +65,7 @@ class Entry:
     archive_size: int = 0
     sha256: str = ""
     status: ItemStatus = ItemStatus.PENDING
-    duplicate_of: int | None = None
+    duplicate_of: str | None = None
     error: str = ""
     packed_at: datetime | None = None
     is_dir: bool = False
@@ -102,11 +102,12 @@ class Entry:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Entry:
         packed_at = data.get("packed_at")
+        duplicate_of = data.get("duplicate_of")
         return cls(
-            seq=int(data["seq"]),
+            seq=str(data["seq"]),
             tags=tuple(data.get("tags") or ()),
             aliases=tuple(data.get("aliases") or ()),
-            archive_name=str(data.get("archive") or f"V{int(data['seq'])}.7z"),
+            archive_name=str(data.get("archive") or f"V{data['seq']}.7z"),
             archive_dir=str(data.get("archive_dir") or ""),
             original_name=str(data.get("original_name") or ""),
             original_rel_path=str(data.get("original_rel_path") or ""),
@@ -115,7 +116,7 @@ class Entry:
             archive_size=int(data.get("archive_size") or 0),
             sha256=str(data.get("sha256") or ""),
             status=ItemStatus(data.get("status") or ItemStatus.PENDING.value),
-            duplicate_of=data.get("duplicate_of"),
+            duplicate_of=str(duplicate_of) if duplicate_of is not None else None,
             error=str(data.get("error") or ""),
             packed_at=datetime.fromisoformat(packed_at) if packed_at else None,
             is_dir=bool(data.get("is_dir", False)),
@@ -132,6 +133,7 @@ class PackRequest:
     password: str = ""
     keep_source: bool = True
     workers: int = 4
+    compress_level: int = -1
     encrypt_manifest: bool = True
     batch_id: str = ""
 
@@ -144,6 +146,7 @@ class PackRequest:
             "tags": list(self.tags),
             "keep_source": self.keep_source,
             "workers": self.workers,
+            "compress_level": self.compress_level,
             "encrypt_manifest": self.encrypt_manifest,
         }
 
@@ -158,6 +161,7 @@ class PackRequest:
             password=password,
             keep_source=bool(data.get("keep_source", True)),
             workers=int(data.get("workers") or 4),
+            compress_level=int(data.get("compress_level", -1)),
             encrypt_manifest=bool(data.get("encrypt_manifest", True)),
             batch_id=batch_id,
         )

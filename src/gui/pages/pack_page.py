@@ -11,6 +11,13 @@ from tkinterdnd2 import DND_FILES
 
 from core.models import PackMode, PackRequest, TagDef
 
+COMPRESS_LEVELS: dict[str, int] = {
+    "仅加密不压缩（最快，推荐）": -1,
+    "快速压缩（LZMA2 级别 1）": 1,
+    "标准压缩（LZMA2 级别 6）": 6,
+    "高压缩（LZMA2 级别 9）": 9,
+}
+
 
 class PackPage(ttk.Frame):
     def __init__(self, parent) -> None:
@@ -114,8 +121,21 @@ class PackPage(ttk.Frame):
             row=7, column=1, sticky="w", pady=4
         )
 
+        ttk.Label(form, text="压缩方式").grid(row=8, column=0, sticky="w", pady=4)
+        self.compress_var = tk.StringVar(value=next(iter(COMPRESS_LEVELS)))
+        ttk.Combobox(
+            form,
+            textvariable=self.compress_var,
+            values=list(COMPRESS_LEVELS),
+            state="readonly",
+            width=30,
+        ).grid(row=8, column=1, sticky="w", pady=4)
+        ttk.Label(
+            form, text="视频等已压缩文件建议“仅加密”；单个大文件无法靠多线程加速。"
+        ).grid(row=9, column=1, columnspan=2, sticky="w")
+
         tip = (
-            "提示：归档名由“加密标签 + 序号 + 打包日期”组成，如 [Gam]1437_20261205.7z；"
+            "提示：归档名由“加密标签 + 6 位随机编号 + 打包日期”组成，如 [Gam]a3f9k2_20261212.7z；"
             "打包完成后会自动导入生成的 manifest.json 编号表。"
         )
         ttk.Label(self, text=tip, wraplength=820).grid(
@@ -253,6 +273,9 @@ class PackPage(ttk.Frame):
             if index < len(self._tag_names)
         )
 
+    def compress_level(self) -> int:
+        return COMPRESS_LEVELS.get(self.compress_var.get(), -1)
+
     def build_request(self) -> PackRequest | None:
         if self._folder is not None:
             source_dir = self._folder
@@ -281,4 +304,5 @@ class PackPage(ttk.Frame):
             password=password,
             keep_source=bool(self.keep_source_var.get()),
             workers=workers,
+            compress_level=self.compress_level(),
         )

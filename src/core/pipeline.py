@@ -187,8 +187,6 @@ def _sync_manifest(manifest: Manifest, batch_entries: Sequence[Entry]) -> None:
         if entry.seq not in existing:
             manifest.entries.append(entry)
             existing.add(entry.seq)
-    if batch_entries:
-        manifest.next_seq = max(manifest.next_seq, max(e.seq for e in batch_entries) + 1)
 
 
 def _remove_state(output_dir: Path, batch_id: str) -> None:
@@ -247,8 +245,6 @@ def pack(
         for entry in batch_entries or []:
             if entry.seq not in known:
                 manifest.add(entry)
-        if batch_entries:
-            manifest.next_seq = max(manifest.next_seq, max(e.seq for e in batch_entries) + 1)
         for entry in batch_entries or []:
             if entry.status in (ItemStatus.VERIFIED, ItemStatus.SKIPPED):
                 continue
@@ -336,7 +332,7 @@ def pack(
         entry.error = ""
     cancelled = False
     processed_since_save = 0
-    content_hashes: dict[str, int] = {}
+    content_hashes: dict[str, str] = {}
 
     def work(entry: Entry) -> packer.PackOutcome:
         item = SourceItem(
@@ -355,12 +351,12 @@ def pack(
                     item,
                     archive,
                     request.password,
-                    compress_level=config.pack.compress_level,
+                    compress_level=request.compress_level,
                     chunk_size=config.pack.chunk_size,
                     cancel=cancel,
                     exclude_dirs=(output_dir,),
                 )
-                packer.verify_archive(archive, request.password, deep=False)
+                packer.verify_archive(archive, request.password, deep=False, digest=False)
                 return outcome
             except OperationCancelled:
                 raise

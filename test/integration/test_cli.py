@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from cli.commands import main
@@ -73,15 +74,10 @@ def test_cli_flow(monkeypatch, tmp_path: Path, source_tree: Path, password: str)
 
     assert _run(monkeypatch, password, ["verify", str(output), "--deep"]) == 0
 
+    manifest = Manifest.open(output / "manifest.json", password)
+    code = next(e.code for e in manifest.entries if e.original_name == "MVP集锦.mp4")
     dest = tmp_path / "restore"
-    assert (
-        _run(
-            monkeypatch,
-            password,
-            ["restore", str(output), "[Log][Gam]100", "-d", str(dest)],
-        )
-        == 0
-    )
+    assert _run(monkeypatch, password, ["restore", str(output), code, "-d", str(dest)]) == 0
     assert len(list(dest.iterdir())) == 1
 
 
@@ -114,4 +110,4 @@ def test_cli_pack_multiple_files(
 
     manifest = Manifest.open(output / "manifest.json", password)
     assert {entry.original_name for entry in manifest.entries} == {"a.txt", "b.txt"}
-    assert min(entry.seq for entry in manifest.entries) == 100
+    assert all(re.fullmatch(r"[a-z0-9]{6}", entry.seq) for entry in manifest.entries)

@@ -1,6 +1,6 @@
 [general]
 workers = 4
-compress_level = 6
+compress_level = -1
 keep_source = true
 encrypt_manifest = true
 
