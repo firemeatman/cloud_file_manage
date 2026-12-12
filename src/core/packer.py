@@ -35,18 +35,20 @@ class _Digest(Protocol):
 
 
 class _DigestReader(io.BufferedIOBase):
-    """供 py7zr 读取的包装流：统计源内容摘要，并响应取消。"""
+    """供 py7zr 读取的包装流：统计源内容摘要、上报进度，并响应取消。"""
 
     def __init__(
         self,
         handle: BinaryIO,
         digest: _Digest,
         cancel: CancellationToken | None,
+        on_bytes: Callable[[int], None] | None = None,
     ) -> None:
         super().__init__()
         self._handle = handle
         self._digest = digest
         self._cancel = cancel
+        self._on_bytes = on_bytes
 
     def readable(self) -> bool:
         return True
@@ -60,6 +62,8 @@ class _DigestReader(io.BufferedIOBase):
         data = self._handle.read(size)
         if data:
             self._digest.update(data)
+            if self._on_bytes is not None:
+                self._on_bytes(len(data))
         return data
 
     def readinto(self, buffer: Any) -> int:
@@ -133,6 +137,13 @@ def pack_one(
         filters = [{"id": py7zr.FILTER_LZMA2, "preset": preset}]
     source_digest = hashlib.sha256()
     started = time.monotonic()
+    read_bytes = 0
+
+    def _report(size: int) -> None:
+        nonlocal read_bytes
+        read_bytes += size
+        if on_bytes is not None:
+            on_bytes(read_bytes)
 
     try:
         with py7zr.SevenZipFile(
@@ -148,7 +159,9 @@ def pack_one(
                 if digest_names:
                     source_digest.update(arcname.encode("utf-8") + b"\0")
                 with source.open("rb") as handle:
-                    archive.writef(_DigestReader(handle, source_digest, cancel), arcname)
+                    archive.writef(
+                        _DigestReader(handle, source_digest, cancel, _report), arcname
+                    )
         os.replace(part_path, archive_path)
     except OperationCancelled:
         part_path.unlink(missing_ok=True)

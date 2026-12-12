@@ -54,6 +54,48 @@ def test_store_mode_roundtrip(tmp_path: Path, password: str) -> None:
     assert (outdir / "media.bin").read_bytes() == data
 
 
+def test_pack_reports_read_progress(tmp_path: Path, password: str) -> None:
+    src = tmp_path / "big.bin"
+    data = b"x" * (2 * 1024 * 1024 + 7)
+    src.write_bytes(data)
+    seen: list[int] = []
+
+    packer.pack_one(
+        _item(src),
+        tmp_path / "V1.7z",
+        password,
+        compress_level=-1,
+        on_bytes=seen.append,
+    )
+
+    assert seen
+    assert seen == sorted(seen)
+    assert seen[-1] == len(data)
+
+
+def test_pack_directory_progress_totals(tmp_path: Path, password: str) -> None:
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    (folder / "a.txt").write_bytes(b"a" * 1000)
+    (folder / "b.txt").write_bytes(b"b" * 2000)
+    total = 3000
+    item = SourceItem(
+        path=folder, rel_path=Path(folder.name), size=total, is_dir=True
+    )
+    seen: list[int] = []
+
+    packer.pack_one(
+        item,
+        tmp_path / "V1.7z",
+        password,
+        compress_level=-1,
+        on_bytes=seen.append,
+    )
+
+    assert seen[-1] == total
+    assert seen == sorted(seen)
+
+
 def test_header_encryption(tmp_path: Path, password: str) -> None:
     src = tmp_path / "secret.txt"
     src.write_text("secret", encoding="utf-8")

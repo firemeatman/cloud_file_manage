@@ -39,9 +39,21 @@ class TaskPage(ttk.Frame):
         self.cancel_button.configure(state="normal" if running else "disabled")
 
     def update_progress(self, event: ProgressEvent) -> None:
-        self.progress.configure(maximum=max(1, event.total), value=event.done)
         name = event.current or ""
-        self.status_var.set(f"{event.done}/{event.total}  {name}")
+        if event.bytes_total > 0:
+            value = min(event.bytes_done, event.bytes_total)
+            self.progress.configure(maximum=event.bytes_total, value=value)
+            percent = int(value * 100 / event.bytes_total)
+            size_text = (
+                f"{value / 1024 / 1024:.1f}/{event.bytes_total / 1024 / 1024:.1f} MB"
+            )
+        else:
+            self.progress.configure(maximum=max(1, event.total), value=event.done)
+            percent = event.percent
+            size_text = f"{event.done}/{event.total}"
+        self.status_var.set(
+            f"{percent}%  {size_text}  ({event.done}/{event.total})  {name}"
+        )
 
     def append_log(self, text: str) -> None:
         self.log_view.configure(state="normal")

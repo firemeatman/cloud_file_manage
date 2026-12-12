@@ -87,6 +87,20 @@ def test_pack_restore_roundtrip(
     assert "Game,Gam" in text
 
 
+def test_pack_emits_byte_progress(
+    request_factory, app_config: AppConfig
+) -> None:
+    events = []
+    result = pipeline.pack(request_factory(), app_config, on_progress=events.append)
+
+    assert result.failed == []
+    assert events
+    assert events[0].bytes_total > 0
+    assert any(0 < event.bytes_done <= event.bytes_total for event in events)
+    assert events[-1].done == events[-1].total
+    assert events[-1].bytes_done == events[-1].bytes_total
+
+
 def test_plaintext_manifest(
     request_factory, tmp_path: Path, app_config: AppConfig
 ) -> None:

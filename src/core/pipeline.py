@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import shutil
+import threading
 import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -333,6 +334,8 @@ def pack(
     cancelled = False
     processed_since_save = 0
     content_hashes: dict[str, str] = {}
+    progress_lock = threading.Lock()
+    active_reads: dict[str, int] = {}
 
     def work(entry: Entry) -> packer.PackOutcome:
         item = SourceItem(
@@ -343,9 +346,32 @@ def pack(
         )
         archive = output_dir / entry.archive_name
         last_error: Exception | None = None
+        throttle = {"last": 0.0}
+
+        def report_bytes(count: int) -> None:
+            with progress_lock:
+                active_reads[entry.seq] = count
+                in_flight = sum(active_reads.values())
+            now = time.monotonic()
+            if now - throttle["last"] < 0.1:
+                return
+            throttle["last"] = now
+            _emit(
+                on_progress,
+                ProgressEvent(
+                    total=total,
+                    done=done,
+                    current=entry.original_rel_path,
+                    bytes_done=min(bytes_total, bytes_done + in_flight),
+                    bytes_total=bytes_total,
+                ),
+            )
+
         for _ in range(2):
             if cancel is not None and cancel.cancelled:
                 raise OperationCancelled("用户已取消")
+            with progress_lock:
+                active_reads[entry.seq] = 0
             try:
                 outcome = packer.pack_one(
                     item,
@@ -354,6 +380,7 @@ def pack(
                     compress_level=request.compress_level,
                     chunk_size=config.pack.chunk_size,
                     cancel=cancel,
+                    on_bytes=report_bytes,
                     exclude_dirs=(output_dir,),
                 )
                 packer.verify_archive(archive, request.password, deep=False, digest=False)
@@ -375,6 +402,8 @@ def pack(
                 except OperationCancelled:
                     entry.status = ItemStatus.PENDING
                     cancelled = True
+                    with progress_lock:
+                        active_reads.clear()
                     for other in futures:
                         other.cancel()
                     break
@@ -399,6 +428,9 @@ def pack(
                         entry.sha256 = outcome.sha256
                         entry.packed_at = datetime.now().astimezone()
                         entry.error = ""
+
+                with progress_lock:
+                    active_reads.pop(entry.seq, None)
 
                 done += 1
                 bytes_done += entry.size

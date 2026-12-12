@@ -19,18 +19,70 @@ COMPRESS_LEVELS: dict[str, int] = {
 }
 
 
+class _ScrollableFrame(ttk.Frame):
+    """带垂直滚动条的容器，内容放在 .body 中。"""
+
+    def __init__(self, parent) -> None:
+        super().__init__(parent)
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(0, weight=1)
+
+        self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0)
+        self.canvas.grid(row=0, column=0, sticky="nsew")
+        self.scrollbar = ttk.Scrollbar(
+            self, orient="vertical", command=self.canvas.yview
+        )
+        self.scrollbar.grid(row=0, column=1, sticky="ns")
+        self.canvas.configure(yscrollcommand=self.scrollbar.set)
+
+        background = ttk.Style(self).lookup("TFrame", "background")
+        if background:
+            self.canvas.configure(background=background)
+
+        self.body = ttk.Frame(self.canvas, padding=16)
+        self._window = self.canvas.create_window((0, 0), window=self.body, anchor="nw")
+        self.body.bind("<Configure>", self._on_body_configure)
+        self.canvas.bind("<Configure>", self._on_canvas_configure)
+        self.bind_all("<MouseWheel>", self._on_mouse_wheel, add="+")
+
+    def _on_body_configure(self, _event) -> None:
+        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+
+    def _on_canvas_configure(self, event) -> None:
+        self.canvas.itemconfigure(self._window, width=event.width)
+
+    def _on_mouse_wheel(self, event) -> None:
+        widget = self.winfo_containing(event.x_root, event.y_root)
+        if widget is None:
+            return
+        if widget.winfo_class() in ("Listbox", "Text"):
+            return
+        path = str(widget)
+        if path != str(self) and not path.startswith(f"{self}."):
+            return
+        steps = int(-event.delta / 120)
+        if steps == 0:
+            steps = -1 if event.delta > 0 else 1
+        self.canvas.yview_scroll(steps, "units")
+
+
 class PackPage(ttk.Frame):
     def __init__(self, parent) -> None:
-        super().__init__(parent, padding=16)
+        super().__init__(parent)
         self.columnconfigure(0, weight=1)
-        self.rowconfigure(0, weight=0)
+        self.rowconfigure(0, weight=1)
 
         self._tag_defs: list[TagDef] = []
         self._tag_names: list[str] = []
         self._folder: Path | None = None
         self._files: list[Path] = []
 
-        form = ttk.Frame(self)
+        scroller = _ScrollableFrame(self)
+        scroller.grid(row=0, column=0, sticky="nsew")
+        body = scroller.body
+        body.columnconfigure(0, weight=1)
+
+        form = ttk.Frame(body)
         form.grid(row=0, column=0, sticky="ew")
         form.columnconfigure(1, weight=1)
 
@@ -91,7 +143,7 @@ class PackPage(ttk.Frame):
         tag_frame.grid(row=3, column=1, columnspan=2, sticky="ew", pady=4)
         tag_frame.columnconfigure(0, weight=1)
         self.tag_list = tk.Listbox(
-            tag_frame, height=5, selectmode="extended", exportselection=False
+            tag_frame, height=4, selectmode="extended", exportselection=False
         )
         self.tag_list.grid(row=0, column=0, sticky="ew")
         tag_scrollbar = ttk.Scrollbar(
@@ -117,36 +169,41 @@ class PackPage(ttk.Frame):
         ).grid(row=6, column=1, columnspan=2, sticky="w", pady=4)
 
         ttk.Label(form, text="并发数").grid(row=7, column=0, sticky="w", pady=4)
-        ttk.Spinbox(form, from_=1, to=16, textvariable=self.workers_var).grid(
-            row=7, column=1, sticky="w", pady=4
-        )
-
-        ttk.Label(form, text="压缩方式").grid(row=8, column=0, sticky="w", pady=4)
+        options = ttk.Frame(form)
+        options.grid(row=7, column=1, columnspan=2, sticky="w", pady=4)
+        ttk.Spinbox(
+            options, from_=1, to=16, width=5, textvariable=self.workers_var
+        ).grid(row=0, column=0)
+        ttk.Label(options, text="压缩方式").grid(row=0, column=1, padx=(20, 6))
         self.compress_var = tk.StringVar(value=next(iter(COMPRESS_LEVELS)))
-        ttk.Combobox(
-            form,
+        self.compress_box = ttk.Combobox(
+            options,
             textvariable=self.compress_var,
             values=list(COMPRESS_LEVELS),
             state="readonly",
-            width=30,
-        ).grid(row=8, column=1, sticky="w", pady=4)
+            width=26,
+        )
+        self.compress_box.grid(row=0, column=2)
         ttk.Label(
             form, text="视频等已压缩文件建议“仅加密”；单个大文件无法靠多线程加速。"
-        ).grid(row=9, column=1, columnspan=2, sticky="w")
+        ).grid(row=8, column=1, columnspan=2, sticky="w")
 
         tip = (
             "提示：归档名由“加密标签 + 6 位随机编号 + 打包日期”组成，如 [Gam]a3f9k2_20261212.7z；"
             "打包完成后会自动导入生成的 manifest.json 编号表。"
         )
-        ttk.Label(self, text=tip, wraplength=820).grid(
-            row=1, column=0, sticky="w", pady=(12, 8)
-        )
+        self._tip_label = ttk.Label(body, text=tip, wraplength=760)
+        self._tip_label.grid(row=1, column=0, sticky="w", pady=(12, 8))
+        body.bind("<Configure>", self._resize_tip, add="+")
 
         self.start_button = ttk.Button(self, text="开始打包")
-        self.start_button.grid(row=2, column=0, sticky="ew", ipady=4)
+        self.start_button.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 16), ipady=4)
 
         self._enable_drag_drop()
         self._refresh_sources()
+
+    def _resize_tip(self, event) -> None:
+        self._tip_label.configure(wraplength=max(360, event.width - 8))
 
     def _enable_drag_drop(self) -> None:
         self.source_list.drop_target_register(DND_FILES)

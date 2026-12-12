@@ -34,7 +34,12 @@ class _ProgressPrinter:
         name = event.current or ""
         if len(name) > 50:
             name = "..." + name[-47:]
-        line = f"\r[{event.done}/{event.total}] {event.percent:3d}% {name}"
+        percent = event.percent
+        if event.bytes_total > 0:
+            percent = int(
+                min(event.bytes_done, event.bytes_total) * 100 / event.bytes_total
+            )
+        line = f"\r[{event.done}/{event.total}] {percent:3d}% {name}"
         self.stream.write(line.ljust(80))
         self.stream.flush()
 
