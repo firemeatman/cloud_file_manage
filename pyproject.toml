@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-cov", "ruff", "mypy"]
+dev = ["pytest>=8", "pytest-cov", "ruff", "mypy", "pyinstaller>=6"]
 
 [project.scripts]
 cfm = "cli.commands:main"

@@ -14,18 +14,42 @@
 - 图形界面：tkinter（标准库，无 Qt 依赖）
 - 测试与检查：pytest、ruff
 
-## 编译流程
+## 运行与构建
 
-纯 Python 项目，无需编译，安装后即可运行。
+纯 Python 项目，开发时无需编译，安装后即可运行。
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -e .
+pip install -e .[dev]
 
 cfm --help        # 命令行入口
 python -m gui     # 图形界面入口
 ```
+
+### 构建可执行程序（可选）
+
+如需分发给没有 Python 环境的用户，可用 PyInstaller 打包成 exe：
+
+```powershell
+pip install -e .[dev]     # 开发依赖已包含 pyinstaller
+python build.py           # 交互式选择构建目标与打包形式
+```
+
+也可以直接指定参数，适合自动化构建：
+
+```powershell
+python build.py --gui                 # 只构建图形界面
+python build.py --cli                 # 只构建命令行
+python build.py --all                 # 两者都构建
+python build.py --gui --onedir        # 目录形式，启动更快
+python build.py --gui --icon app.ico  # 指定程序图标
+```
+
+- 构建目标：图形界面 `CloudFileManage.exe`、命令行 `cfm.exe`，按需选择。
+- 打包形式：`--onefile`（默认，单文件便于分发）或 `--onedir`（目录形式，启动更快）。
+- 产物位于 `dist/`，脚本会同时复制一份 `config.example.toml` 到产物目录；用户将其改名为 `config.toml` 即可自定义标签与并发配置。
+- 单文件 exe 每次启动都要解压，速度略慢；未签名的 exe 可能被杀毒软件误报。
 
 ## 用户使用说明
 
