@@ -161,7 +161,7 @@ class RestorePage(ttk.Frame):
         password = session.password
         if not password:
             password = simpledialog.askstring(
-                "主密码", "请输入归档主密码：", show="*", parent=self
+                "主密码", "请输入归档主密码：", parent=self
             )
             if not password:
                 return

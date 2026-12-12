@@ -44,7 +44,7 @@ class ImportPage(ttk.Frame):
         )
         ttk.Label(context, text="密码").grid(row=0, column=3, padx=(6, 6))
         self.password_var = tk.StringVar()
-        ttk.Entry(context, textvariable=self.password_var, show="*", width=18).grid(
+        ttk.Entry(context, textvariable=self.password_var, width=18).grid(
             row=0, column=4
         )
         ttk.Button(context, text="导入", command=self.import_manifest).grid(
@@ -66,8 +66,11 @@ class ImportPage(ttk.Frame):
         ttk.Button(toolbar, text="编号表合并…", command=self.merge_manifests).grid(
             row=0, column=2, padx=(6, 0)
         )
-        ttk.Button(toolbar, text="导出 CSV", command=self.export_csv).grid(
+        ttk.Button(toolbar, text="删除选中", command=self.delete_selected).grid(
             row=0, column=3, padx=(6, 0)
+        )
+        ttk.Button(toolbar, text="导出 CSV", command=self.export_csv).grid(
+            row=0, column=4, padx=(6, 0)
         )
 
         columns = ("code", "archive", "name", "tags", "size", "status")
@@ -84,6 +87,7 @@ class ImportPage(ttk.Frame):
             self.table.heading(key, text=title)
             self.table.column(key, width=width, anchor="w")
         self.table.grid(row=3, column=0, sticky="nsew")
+        self.table.bind("<Delete>", lambda _event: self.delete_selected())
 
         scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.table.yview)
         scrollbar.grid(row=3, column=1, sticky="ns")
@@ -211,7 +215,6 @@ class ImportPage(ttk.Frame):
                 "编号表合并",
                 "以下编号表无法用当前密码打开，请输入这些编号表的主密码：\n"
                 + "\n".join(path.name for path in failed),
-                show="*",
                 parent=self,
             )
             if answer is not None and answer != password:
@@ -266,6 +269,50 @@ class ImportPage(ttk.Frame):
     def _clear(self) -> None:
         for item in self.table.get_children():
             self.table.delete(item)
+
+    def delete_selected(self) -> None:
+        session = self._session
+        if session is None:
+            messagebox.showinfo("删除记录", "请先导入编号表", parent=self)
+            return
+        codes = {
+            str(self.table.item(item, "values")[0])
+            for item in self.table.selection()
+            if self.table.item(item, "values")
+        }
+        if not codes:
+            messagebox.showinfo(
+                "删除记录", "请先在表格中选择要删除的记录", parent=self
+            )
+            return
+        if not messagebox.askyesno(
+            "删除记录",
+            f"确定从编号表中删除选中的 {len(codes)} 条记录吗？\n\n"
+            "只会移除编号表记录，不会删除归档文件。",
+            parent=self,
+        ):
+            return
+
+        original = session.manifest.entries
+        kept = [entry for entry in original if entry.code not in codes]
+        removed = len(original) - len(kept)
+        if not removed:
+            messagebox.showinfo("删除记录", "选中的记录已不存在", parent=self)
+            return
+        session.manifest.entries = kept
+        try:
+            session.manifest.save(session.manifest_path)
+        except Exception as exc:
+            session.manifest.entries = original
+            messagebox.showerror("删除失败", str(exc), parent=self)
+            return
+        self._populate()
+        self._notify()
+        messagebox.showinfo(
+            "删除完成",
+            f"已从编号表删除 {removed} 条记录，归档文件未删除。",
+            parent=self,
+        )
 
     def export_csv(self) -> None:
         if self._session is None:

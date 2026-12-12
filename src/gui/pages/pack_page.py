@@ -157,7 +157,7 @@ class PackPage(ttk.Frame):
         ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
 
         ttk.Label(form, text="主密码").grid(row=4, column=0, sticky="w", pady=4)
-        ttk.Entry(form, textvariable=self.password_var, show="*").grid(
+        ttk.Entry(form, textvariable=self.password_var).grid(
             row=4, column=1, columnspan=2, sticky="ew", pady=4
         )
         ttk.Label(form, text="密码不会被保存，请自行备份").grid(
