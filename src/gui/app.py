@@ -1,4 +1,4 @@
-"""python -m gui 入口（tkinter，无需第三方 GUI 依赖）。"""
+"""python -m gui 入口（tkinter + tkinterdnd2 拖拽支持）。"""
 
 from __future__ import annotations
 
@@ -6,6 +6,8 @@ import sys
 import tkinter as tk
 from pathlib import Path
 from tkinter import font, ttk
+
+from tkinterdnd2 import TkinterDnD
 
 _SRC = Path(__file__).resolve().parents[1]
 if str(_SRC) not in sys.path:
@@ -15,7 +17,7 @@ from gui.main_window import MainWindow  # noqa: E402
 
 
 def main() -> int:
-    root = tk.Tk()
+    root = TkinterDnD.Tk()
     root.title("Cloud File Manage")
     root.geometry("1000x700")
     root.minsize(820, 560)

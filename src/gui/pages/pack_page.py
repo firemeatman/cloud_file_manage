@@ -7,6 +7,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+from tkinterdnd2 import DND_FILES
+
 from core.models import PackMode, PackRequest, TagDef
 
 
@@ -75,7 +77,7 @@ class PackPage(ttk.Frame):
             row=len(modes), column=0, sticky="w", pady=(4, 0)
         )
 
-        self._add_path_row(form, 2, "输出目录", self.output_var)
+        self.output_entry = self._add_path_row(form, 2, "输出目录（可拖入）", self.output_var)
 
         ttk.Label(form, text="标签").grid(row=3, column=0, sticky="nw", pady=4)
         tag_frame = ttk.Frame(form)
@@ -123,16 +125,61 @@ class PackPage(ttk.Frame):
         self.start_button = ttk.Button(self, text="开始打包")
         self.start_button.grid(row=2, column=0, sticky="ew", ipady=4)
 
+        self._enable_drag_drop()
         self._refresh_sources()
+
+    def _enable_drag_drop(self) -> None:
+        self.source_list.drop_target_register(DND_FILES)
+        self.source_list.dnd_bind("<<Drop>>", self._on_source_drop)
+        self.output_entry.drop_target_register(DND_FILES)
+        self.output_entry.dnd_bind("<<Drop>>", self._on_output_drop)
+
+    def _dropped_paths(self, event) -> list[Path]:
+        try:
+            items = self.tk.splitlist(event.data)
+        except tk.TclError:
+            items = [event.data]
+        return [Path(item) for item in items if item]
+
+    def _on_source_drop(self, event):
+        paths = self._dropped_paths(event)
+        if len(paths) == 1 and paths[0].is_dir():
+            self._folder = paths[0].resolve()
+            self._files = []
+        elif paths and all(path.is_file() for path in paths):
+            if len({path.parent.resolve() for path in paths}) != 1:
+                messagebox.showwarning("拖入文件", "请选择同一文件夹下的多个文件", parent=self)
+                return event.action
+            self._files = [path.resolve() for path in paths]
+            self._folder = None
+        elif paths:
+            messagebox.showwarning(
+                "拖入内容", "请拖入一个文件夹，或同一文件夹下的多个文件", parent=self
+            )
+            return event.action
+        else:
+            return event.action
+        self._refresh_sources()
+        return event.action
+
+    def _on_output_drop(self, event):
+        paths = self._dropped_paths(event)
+        if not paths:
+            return event.action
+        target = paths[0].resolve()
+        self.output_var.set(str(target if target.is_dir() else target.parent))
+        return event.action
 
     def _add_path_row(
         self, parent: ttk.Frame, row: int, label: str, var: tk.StringVar
-    ) -> None:
+    ) -> ttk.Entry:
         ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w", pady=4)
-        ttk.Entry(parent, textvariable=var).grid(row=row, column=1, sticky="ew", pady=4)
-        ttk.Button(
-            parent, text="浏览…", command=lambda: self._pick_dir(var)
-        ).grid(row=row, column=2, padx=(6, 0), pady=4)
+        entry = ttk.Entry(parent, textvariable=var)
+        entry.grid(row=row, column=1, sticky="ew", pady=4)
+        ttk.Button(parent, text="浏览…", command=lambda: self._pick_dir(var)).grid(
+            row=row, column=2, padx=(6, 0), pady=4
+        )
+        return entry
 
     def _pick_dir(self, var: tk.StringVar) -> None:
         path = filedialog.askdirectory(parent=self)
@@ -180,7 +227,9 @@ class PackPage(ttk.Frame):
         elif self._files:
             self.mode_hint_var.set("已选择多个文件：逐个文件打包，文件夹处理方式不生效。")
         else:
-            self.mode_hint_var.set("请选择文件夹，或选择同一文件夹下的多个文件。")
+            self.mode_hint_var.set(
+                "请选择文件夹，或选择同一文件夹下的多个文件；也可直接把文件夹/文件拖到上方列表。"
+            )
 
     def set_tag_choices(self, tags: Sequence[TagDef]) -> None:
         selected = {
