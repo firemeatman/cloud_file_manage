@@ -102,18 +102,25 @@ class SettingsPage(ttk.Frame):
             workers = int(self.workers_var.get())
         except (TypeError, ValueError, tk.TclError):
             workers = 4
+        target = self._path()
+        # 保存前重新读取磁盘配置，避免用旧快照覆盖标签管理等其他入口的改动。
+        try:
+            current = load_config(target) if target.is_file() else self._config
+        except Exception as exc:
+            messagebox.showerror("配置读取失败", str(exc), parent=self)
+            return
         pack = replace(
-            self._config.pack,
+            current.pack,
             workers=workers,
             encrypt_manifest=bool(self.encrypt_var.get()),
         )
-        config = replace(self._config, default_tags=tags, pack=pack)
+        config = replace(current, default_tags=tags, pack=pack)
         try:
-            target = save_config(config, self._path())
+            saved = save_config(config, target)
         except Exception as exc:
             messagebox.showerror("保存失败", str(exc), parent=self)
             return
         self._config = config
         if self._on_change is not None:
             self._on_change()
-        messagebox.showinfo("已保存", f"配置已写入:\n{target}", parent=self)
+        messagebox.showinfo("已保存", f"配置已写入:\n{saved}", parent=self)
